@@ -245,7 +245,7 @@ void test_blit() {
     const uint32_t DARK = rgb_color_t(0, 0, 0, 255)._p;
     const uint32_t LIGHT = rgb_color_t(255, 255, 255, 255)._p;
 
-    image_t indexed(texels, texels, RGBA8888, true, 2);
+    image_t indexed(texels, texels, PAL8, 2);
     indexed.palette(0, DARK);
     indexed.palette(1, LIGHT);
     image_t rgba(texels, texels);

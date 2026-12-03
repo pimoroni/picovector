@@ -7,16 +7,13 @@ namespace picovector {
   // luminance buckets over its (2r+1)^2 neighbourhood, then eased back toward the
   // original by `strength` (0..255). At radius >= 3 the neighbourhood is sampled
   // every other pixel to keep the cost down. It reads the target neighbourhood,
-  // so - like blur.cpp - a span is computed into a stack temp before being
-  // written back, otherwise freshly-written pixels would corrupt reads still to
-  // come along the row.
+  // so it is blended by brushes/neighbourhood.cpp, which keeps those reads on
+  // original pixels.
 
   oilpaint_brush_t::oilpaint_brush_t(int radius, int strength)
     : radius(radius < 1 ? 1 : (radius > 4 ? 4 : radius)),
       strength(strength < 0 ? 0 : (strength > 255 ? 255 : strength)),
       sstep(radius >= 3 ? 2 : 1) {}
-
-  #define CH 64
 
   template <typename PX>
   static inline uint32_t oil_at(image_t *target, int x, int y, int radius, int sstep, int W, int H) {
@@ -37,74 +34,40 @@ namespace picovector {
   }
 
   template <typename PX>
-  static void oilpaint_spans(image_t *target, const oilpaint_brush_t *brush, int i0, int i1, int step) {
-    typedef typename PX::raw raw;
+  static void oil_row(image_t *target, const oilpaint_brush_t *brush, int x, int y, int w, const uint8_t *mask, uint32_t *out) {
     rect_t bnd = target->bounds(); int W = (int)bnd.w, H = (int)bnd.h;
     int radius = brush->radius, sstep = brush->sstep, strength = brush->strength;
-    const pv_span *spans = _spans();
-    uint32_t tmp[CH];
-    for(int i = i0; i < i1; i += step) {
-      int x = spans[i].x, y = spans[i].y, w = spans[i].w;
-      while(w > 0) {
-        int n = w < CH ? w : CH;
-        for(int k = 0; k < n; k++) {
-          uint32_t o = oil_at<PX>(target, x + k, y, radius, sstep, W, H);
-          uint32_t cv = PX::unpack(*(raw*)target->ptr(x + k, y));   // original centre
-          uint8_t *c = (uint8_t*)&cv;
-          int r = c[0] + (((int)(o & 0xff)        - c[0]) * strength >> 8);
-          int g = c[1] + (((int)((o >> 8) & 0xff)  - c[1]) * strength >> 8);
-          int b = c[2] + (((int)((o >> 16) & 0xff) - c[2]) * strength >> 8);
-          tmp[k] = (uint32_t)(r | (g << 8) | (b << 16) | (c[3] << 24));
-        }
-        raw *d = (raw*)target->ptr(x, y);
-        for(int k = 0; k < n; k++) d[k] = PX::pack(tmp[k]);
-        x += n; w -= n;
+    const typename PX::raw *row = (const typename PX::raw *)target->ptr(x, y);
+    for(int k = 0; k < w; k++) {
+      if(mask && !mask[k]) continue;
+      uint32_t o = oil_at<PX>(target, x + k, y, radius, sstep, W, H);
+      uint32_t cv = PX::unpack(row[k]);
+      uint8_t *c = (uint8_t*)&cv;
+      int r = c[0] + (((int)(o & 0xff)        - c[0]) * strength >> 8);
+      int g = c[1] + (((int)((o >> 8) & 0xff)  - c[1]) * strength >> 8);
+      int b = c[2] + (((int)((o >> 16) & 0xff) - c[2]) * strength >> 8);
+      if(mask) {
+        // ease toward the (strength-scaled) dominant colour by coverage so AA edges feather in
+        int m = mask[k];
+        r = (uint8_t)(c[0] + ((r - c[0]) * m >> 8));
+        g = (uint8_t)(c[1] + ((g - c[1]) * m >> 8));
+        b = (uint8_t)(c[2] + ((b - c[2]) * m >> 8));
       }
+      out[k] = (uint32_t)(r | (g << 8) | (b << 16) | (c[3] << 24));
     }
   }
 
-  template <typename PX>
-  static void oilpaint_masked_spans(image_t *target, const oilpaint_brush_t *brush, int i0, int i1, int step) {
-    typedef typename PX::raw raw;
-    rect_t bnd = target->bounds(); int W = (int)bnd.w, H = (int)bnd.h;
-    int radius = brush->radius, sstep = brush->sstep, strength = brush->strength;
-    const pv_masked_span *spans = _masked_spans();
-    uint32_t tmp[CH];
-    for(int i = i0; i < i1; i += step) {
-      int x = spans[i].x, y = spans[i].y, w = spans[i].w;
-      const uint8_t *mask = spans[i].mask;
-      while(w > 0) {
-        int n = w < CH ? w : CH;
-        for(int k = 0; k < n; k++) if(mask[k]) tmp[k] = oil_at<PX>(target, x + k, y, radius, sstep, W, H);
-        raw *d = (raw*)target->ptr(x, y);
-        // ease toward the (strength-scaled) dominant colour by coverage so AA edges feather in
-        for(int k = 0; k < n; k++) {
-          int m = *mask++;
-          if(!m) continue;
-          uint32_t v = PX::unpack(d[k]);
-          uint8_t *p = (uint8_t*)&v;
-          int pr = (int)(tmp[k] & 0xff), pg = (int)((tmp[k] >> 8) & 0xff), pb = (int)((tmp[k] >> 16) & 0xff);
-          int nr = p[0] + ((pr - p[0]) * strength >> 8);
-          int ng = p[1] + ((pg - p[1]) * strength >> 8);
-          int nb = p[2] + ((pb - p[2]) * strength >> 8);
-          p[0] = (uint8_t)(p[0] + ((nr - p[0]) * m >> 8));
-          p[1] = (uint8_t)(p[1] + ((ng - p[1]) * m >> 8));
-          p[2] = (uint8_t)(p[2] + ((nb - p[2]) * m >> 8));
-          d[k] = PX::pack(v); // alpha kept
-        }
-        x += n; w -= n;
-      }
-    }
+  void oilpaint_brush_t::nb_row(image_t *target, int x, int y, int w, const uint8_t *mask, uint32_t *out) {
+    if(target->pixel_format() == RGB565) oil_row<pv_565_px>(target, this, x, y, w, mask, out);
+    else                                 oil_row<pv_rgba_px>(target, this, x, y, w, mask, out);
   }
 
   void oilpaint_brush_t::blend_spans(image_t *target, int i0, int i1, int step) {
-    if(target->pixel_format() == RGB565) oilpaint_spans<pv_565_px>(target, this, i0, i1, step);
-    else                                 oilpaint_spans<pv_rgba_px>(target, this, i0, i1, step);
+    pv_nb_in_place(target, this, i0, i1, step, false);
   }
 
   void oilpaint_brush_t::blend_masked_spans(image_t *target, int i0, int i1, int step) {
-    if(target->pixel_format() == RGB565) oilpaint_masked_spans<pv_565_px>(target, this, i0, i1, step);
-    else                                 oilpaint_masked_spans<pv_rgba_px>(target, this, i0, i1, step);
+    pv_nb_in_place(target, this, i0, i1, step, true);
   }
 
 }

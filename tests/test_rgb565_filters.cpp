@@ -4,17 +4,17 @@
 // staging shim, so the contract is checked directly: the same scene in an
 // RGBA image and a 565 image, the same operation on each, and the packed
 // RGBA result compared with the 565 one. The scene is quantised to 565 first
-// so both start from identical pixels. Most cases match exactly. Two kinds
-// get a tolerance, and each is also checked exact where the cause is removed:
-// brushes that read rows they have already written in place (blur, oilpaint)
-// read them back quantised on 565, and filters chained inside one call
-// (edgeglow, cga) hand the next stage a quantised image.
+// so both start from identical pixels. Most cases match exactly. Filters
+// chained inside one call (edgeglow, cga) get a tolerance, since they hand the
+// next stage a quantised image; cga is also checked exact with that removed.
 
 #include <functional>
 
 #include "test.hpp"
 #include "image.hpp"
 #include "brush.hpp"
+#include "primitive.hpp"
+#include "shape.hpp"
 
 using namespace picovector;
 
@@ -149,19 +149,22 @@ void test_rgb565_filters() {
   { pixelate_brush_t b(5); brush_both("pixelate 5", 0, &b); }
   { chromatic_brush_t b(4); brush_both("chromatic 4", 0, &b); }
   { glitch_brush_t b(200); brush_both("glitch", 0, &b); }
-  { oilpaint_brush_t b(3, 200); brush_both("oilpaint 3", 24, &b); }
-  { blur_brush_t b(1); brush_both("blur brush 1", 9, &b); }
-  { blur_brush_t b(6); brush_both("blur brush 6", 9, &b); }
-  { blur_brush_t b(40); brush_both("blur brush 40", 9, &b); }
+  { oilpaint_brush_t b(3, 200); brush_both("oilpaint 3", 0, &b); }
+  { blur_brush_t b(1); brush_both("blur brush 1", 0, &b); }
+  { blur_brush_t b(6); brush_both("blur brush 6", 0, &b); }
+  { blur_brush_t b(40); brush_both("blur brush 40", 0, &b); }
   run("filter glitch", 97, 71, 0, [](image_t &img) { img.glitch(120); });
-  run("filter oilpaint", 97, 71, 24, [](image_t &img) { img.oilpaint(2, 255); });
+  run("filter oilpaint", 97, 71, 0, [](image_t &img) { img.oilpaint(2, 255); });
+  run("filter oilpaint 320x240", 320, 240, 0, [](image_t &img) { img.oilpaint(4, 255); });
   run("filter chromatic", 97, 71, 0, [](image_t &img) { img.chromatic(5); });
 
-  // one row inside one 64 px chunk reads nothing it has written: exact
-  { oilpaint_brush_t b(3, 200);
-    run("oilpaint 3 one row", 97, 71, 0, [&](image_t &img) { img.brush(&b); img.rectangle(rect_t(3, 30, 60, 1)); img.brush(nullptr); }); }
-  { blur_brush_t b(6);
-    run("blur brush 6 one row", 97, 71, 0, [&](image_t &img) { img.brush(&b); img.rectangle(rect_t(3, 30, 60, 1)); img.brush(nullptr); }); }
-  { blur_brush_t b(40);
-    run("blur brush 40 one row", 97, 71, 0, [&](image_t &img) { img.brush(&b); img.rectangle(rect_t(3, 30, 60, 1)); img.brush(nullptr); }); }
+  // a shape across four rasteriser tiles
+  { oilpaint_brush_t b(4, 255);
+    run("oilpaint 4 AA, 4 tiles", 320, 240, 0, [&](image_t &img) {
+      img.antialias(X4); img.brush(&b); img.shape(circle(160, 120, 110)); img.brush(nullptr); img.antialias(OFF);
+    }); }
+  { blur_brush_t b(3);
+    run("blur brush 3 AA, 4 tiles", 320, 240, 0, [&](image_t &img) {
+      img.antialias(X4); img.brush(&b); img.shape(circle(160, 120, 110)); img.brush(nullptr); img.antialias(OFF);
+    }); }
 }

@@ -591,10 +591,14 @@ namespace picovector {
     // _blend_spans), so dual-core lives entirely inside the blend.
     int tile_h = TILE_HEIGHT;
 
+    // a brush that reads around its span holds back what later tiles read
+    pv_nb_draw_begin(target, brush, sb, TILE_WIDTH, tile_h);
+
     for(int y = sb.y; y < sb.y + sb.h; y += tile_h) {
       for(int x = sb.x; x < sb.x + sb.w; x += TILE_WIDTH) {
         rect_t tb = clip.intersection(rect_t(x, y, TILE_WIDTH, tile_h)).intersection(sb).round();
         if(tb.empty()) continue;
+        pv_nb_draw_tile(tb);
 
         int sx = tb.x, sy = tb.y, sw = tb.w, sh = tb.h;
 
@@ -617,6 +621,7 @@ namespace picovector {
         PV_ADD(pv_t_raster, _t_raster);
       }
     }
+    pv_nb_draw_end(target);
   }
 
   void render(shape_t *shape, image_t *target, mat3_t *transform, brush_t *brush) {

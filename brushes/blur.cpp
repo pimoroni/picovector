@@ -42,8 +42,7 @@ namespace picovector {
     return out;
   }
 
-  // tile-width chunk: compute averages into a temp before writing back so a span
-  // doesn't blur with its own freshly-written pixels (horizontal feedback)
+  // the longest run nb_row() is handed (brushes/neighbourhood.cpp)
   #define BLUR_CHUNK 64
   // radius the running-sum fast path handles (bounds the on-stack column buffers);
   // larger radii fall back to the naive box_average (correct, just slower).
@@ -53,8 +52,7 @@ namespace picovector {
   // radius r, using a horizontal running sum: each column's vertical sum is
   // computed once, then a (2r+1)-wide window slides across the row. This is
   // O(n·r) instead of box_average's O(n·r²), and byte-identical to it (it sums the
-  // same clamped box, column-first). Requires r <= BLUR_MAX_R. Reads target only,
-  // so it stays safe to run per-span across both cores.
+  // same clamped box, column-first). Requires r <= BLUR_MAX_R.
   template <typename PX>
   static void blur_row_averages(image_t *target, int x, int y, int n, int r, int W, int H, uint32_t *out) {
     int y0 = y - r < 0 ? 0 : y - r;
@@ -103,65 +101,28 @@ namespace picovector {
     else for(int i = 0; i < n; i++) out[i] = box_average<PX>(target, x + i, y, r, W, H);
   }
 
-  // Per-span sampler, shared by the solid and masked batches: mask == nullptr is
-  // the solid path, mask != nullptr lerps the blur into dst by per-pixel coverage.
-  template <typename PX>
-  static void blur_span(image_t *target, blur_brush_t *p, int x, int y, int w, const uint8_t *mask);
-
   blur_brush_t::blur_brush_t(int radius) : radius(radius) {}
 
   template <typename PX>
-  static void blur_spans(image_t *target, blur_brush_t *p, int i0, int i1, int step) {
-    const pv_span *spans = _spans();
-    for(int i = i0; i < i1; i += step) blur_span<PX>(target, p, spans[i].x, spans[i].y, spans[i].w, nullptr);
+  static void blur_nb_row(image_t *target, int r, int x, int y, int w, const uint8_t *mask, uint32_t *out) {
+    rect_t b = target->bounds();
+    blur_row<PX>(target, x, y, w, r, (int)b.w, (int)b.h, out);
+    if(!mask) return;
+    const typename PX::raw *dst = (const typename PX::raw *)target->ptr(x, y);
+    for(int i = 0; i < w; i++) if(mask[i]) out[i] = blur_mask_lerp(PX::unpack(dst[i]), out[i], mask[i]);
   }
 
-  template <typename PX>
-  static void blur_masked_spans(image_t *target, blur_brush_t *p, int i0, int i1, int step) {
-    const pv_masked_span *spans = _masked_spans();
-    for(int i = i0; i < i1; i += step)
-      blur_span<PX>(target, p, spans[i].x, spans[i].y, spans[i].w, (const uint8_t*)spans[i].mask);
+  void blur_brush_t::nb_row(image_t *target, int x, int y, int w, const uint8_t *mask, uint32_t *out) {
+    if(target->pixel_format() == RGB565) blur_nb_row<pv_565_px>(target, nb_radius(), x, y, w, mask, out);
+    else                                 blur_nb_row<pv_rgba_px>(target, nb_radius(), x, y, w, mask, out);
   }
 
   void blur_brush_t::blend_spans(image_t *target, int i0, int i1, int step) {
-    if(target->pixel_format() == RGB565) blur_spans<pv_565_px>(target, this, i0, i1, step);
-    else                                 blur_spans<pv_rgba_px>(target, this, i0, i1, step);
+    pv_nb_in_place(target, this, i0, i1, step, false);
   }
 
   void blur_brush_t::blend_masked_spans(image_t *target, int i0, int i1, int step) {
-    if(target->pixel_format() == RGB565) blur_masked_spans<pv_565_px>(target, this, i0, i1, step);
-    else                                 blur_masked_spans<pv_rgba_px>(target, this, i0, i1, step);
-  }
-
-  // ── helpers ─────────────────────────────────────────────────────────────────
-
-  template <typename PX>
-  static void blur_span(image_t *target, blur_brush_t *p, int x, int y, int w, const uint8_t *mask) {
-    int r = p->radius < 1 ? 1 : p->radius;
-    rect_t b = target->bounds();
-    int W = (int)b.w, H = (int)b.h;
-
-    uint32_t tmp[BLUR_CHUNK];
-    while(w > 0) {
-      int n = w < BLUR_CHUNK ? w : BLUR_CHUNK;
-      bool covered = true;
-      if(mask) {
-        covered = false;
-        for(int i = 0; i < n && !covered; i++) covered = mask[i] != 0;
-      }
-      if(covered) {
-        blur_row<PX>(target, x, y, n, r, W, H, tmp);
-        typename PX::raw *dst = (typename PX::raw *)target->ptr(x, y);
-        if(mask) {
-          for(int i = 0; i < n; i++) if(mask[i]) dst[i] = PX::pack(blur_mask_lerp(PX::unpack(dst[i]), tmp[i], mask[i]));
-        } else {
-          for(int i = 0; i < n; i++) dst[i] = PX::pack(tmp[i]);
-        }
-      }
-      x += n;
-      w -= n;
-      if(mask) mask += n;
-    }
+    pv_nb_in_place(target, this, i0, i1, step, true);
   }
 
 }

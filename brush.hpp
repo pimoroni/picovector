@@ -13,6 +13,17 @@ namespace picovector {
   // dispatching to its batch func) are declared in image.hpp, next to the buffer
   // and the _emit_span that fills it.
 
+  // Neighbourhood brush engine (brushes/neighbourhood.cpp), for brushes with an
+  // nb_radius(). pv_nb_blend blends the span buffer from original pixels;
+  // pv_nb_in_place is a plain in-place pass over a span range. A tiled draw
+  // brackets its tiles with pv_nb_draw_begin/tile/end so no tile reads a pixel
+  // an earlier one wrote.
+  void pv_nb_blend(image_t *target, brush_t *brush, bool masked);
+  void pv_nb_in_place(image_t *target, brush_t *brush, int i0, int i1, int step, bool masked);
+  void pv_nb_draw_begin(image_t *target, brush_t *brush, rect_t area, int tile_w, int tile_h);
+  void pv_nb_draw_tile(rect_t tile);
+  void pv_nb_draw_end(image_t *target);
+
   // image_t::alpha() is the global alpha everything blended *into* that image is
   // weighted by, so every brush that paints a new colour folds it into the source
   // pixel. A brush that rewrites the pixel it just read (the effect brushes) does
@@ -44,6 +55,13 @@ namespace picovector {
     // staging shim only re-creates the span itself, so these are handed the
     // 565 target directly and read and write it through pv_565_px.
     virtual bool samples_neighbourhood() const { return false; }
+    // A neighbourhood brush that reports a radius here is blended by
+    // brushes/neighbourhood.cpp, which keeps every pixel it reads original
+    // until nothing needs it, so the result never feeds back into itself.
+    // nb_row() fills out[0..w) (w <= 64) with the unpacked result for one run
+    // of a row, reading the target; pixels with a zero mask are left undefined.
+    virtual int nb_radius() const { return 0; }
+    virtual void nb_row(image_t *target, int x, int y, int w, const uint8_t *mask, uint32_t *out) { (void)target; (void)x; (void)y; (void)w; (void)mask; (void)out; }
     // A brush that would write one opaque colour to every covered pixel of this
     // target reports it here, so a 16-bit framebuffer can take the packed-fill
     // fast path (clear() and solid fills) instead of staging every span.
@@ -154,8 +172,7 @@ namespace picovector {
 
 
   // Box-blur brush: replaces the shape's area with a (2*radius+1) box average of
-  // the target content behind it. Single-pass in place, so it reads some
-  // already-written pixels (mild vertical softening); keep radius small.
+  // the target content behind it.
   class blur_brush_t : public brush_t {
   public:
     bool samples_neighbourhood() const override { return true; }
@@ -164,6 +181,8 @@ namespace picovector {
     blur_brush_t(int radius);
     void blend_spans(image_t *target, int i0, int i1, int step) override;
     void blend_masked_spans(image_t *target, int i0, int i1, int step) override;
+    int nb_radius() const override { return radius < 1 ? 1 : radius; }
+    void nb_row(image_t *target, int x, int y, int w, const uint8_t *mask, uint32_t *out) override;
   };
 
 
@@ -306,7 +325,7 @@ namespace picovector {
   // ── artwork / painterly ─────────────────────────────────────────────────────
 
   // Oil paint: replace each pixel with the dominant colour in a `radius`
-  // neighbourhood - reads the target, so chunk-buffered like the blur brush.
+  // neighbourhood of the target.
   class oilpaint_brush_t : public brush_t {
   public:
     bool samples_neighbourhood() const override { return true; }
@@ -314,6 +333,8 @@ namespace picovector {
     oilpaint_brush_t(int radius, int strength);
     void blend_spans(image_t *target, int i0, int i1, int step) override;
     void blend_masked_spans(image_t *target, int i0, int i1, int step) override;
+    int nb_radius() const override { return radius; }
+    void nb_row(image_t *target, int x, int y, int w, const uint8_t *mask, uint32_t *out) override;
   };
 
   // ── retro computing ─────────────────────────────────────────────────────────

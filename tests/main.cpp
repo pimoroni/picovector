@@ -34,6 +34,7 @@ void test_pico3d_fog();
 void test_brush_oracle();
 void test_rgb565();
 void test_rgb565_filters();
+void test_neighbourhood();
 
 int main() {
   test_geometry();
@@ -68,5 +69,6 @@ int main() {
   test_brush_oracle();
   test_rgb565();
   test_rgb565_filters();
+  test_neighbourhood();
   return pvtest::summary();
 }

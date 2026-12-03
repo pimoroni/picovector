@@ -141,6 +141,11 @@ namespace picovector {
     if(!brush) return;
     int n = _num_spans();
     if(n <= 0) return;
+    if(brush->nb_radius() > 0) {                    // reads around its span: see brushes/neighbourhood.cpp
+      if(target->pixel_format() == RGB565) pv_fence_565();
+      pv_nb_blend(target, brush, false);
+      return;
+    }
     if(target->pixel_format() == RGB565) {           // staged: see above
       pv_fence_565();                                // scan-out may still be reading
       // a scratch row can't feed a brush that reads around its span, so it
@@ -178,6 +183,11 @@ namespace picovector {
     if(!brush) return;
     int n = _num_spans();
     if(n <= 0) return;
+    if(brush->nb_radius() > 0) {                    // reads around its span: see brushes/neighbourhood.cpp
+      if(target->pixel_format() == RGB565) pv_fence_565();
+      pv_nb_blend(target, brush, true);
+      return;
+    }
     if(target->pixel_format() == RGB565) {           // staged: see above
       pv_fence_565();                                // scan-out may still be reading
       if(brush->samples_neighbourhood()) { _blend_direct(target, brush, n, true); return; }

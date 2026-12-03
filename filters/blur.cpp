@@ -324,7 +324,7 @@ namespace picovector {
 #if PV_BLUR_DUAL_CORE
     if (y1 - y0 >= PV_BLUR_MIN_SPLIT) {                   // H pass — split rows across cores
       int ymid = y0 + (y1 - y0) / 2;
-      g_blur_band = { buf, stride, k, x0, x1, ymid, y1, false };
+      g_blur_band = { buf, stride, k, x0, x1, ymid, y1, false, nullptr };
       pv_core1_run(blur_core1_band);
       blur_hpass(buf, stride, k, x0, x1, y0, ymid);
       pv_core1_join();
@@ -338,7 +338,7 @@ namespace picovector {
 #if PV_BLUR_DUAL_CORE
     if (x1 - x0 >= PV_BLUR_MIN_SPLIT) {                   // V pass — split columns across cores
       int xmid = x0 + (x1 - x0) / 2;
-      g_blur_band = { buf, stride, k, xmid, x1, y0, y1, true };
+      g_blur_band = { buf, stride, k, xmid, x1, y0, y1, true, nullptr };
       pv_core1_run(blur_core1_band);
       blur_vpass(buf, stride, k, x0, xmid, y0, y1);
       pv_core1_join();

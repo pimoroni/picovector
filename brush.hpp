@@ -74,6 +74,10 @@ namespace picovector {
     // Called by render() before flushing; no-op for brushes without geometry.
     virtual void set_render_transform(mat3_t *transform) { (void)transform; }
 
+    // Called on core0 before each batch, ahead of any split across the cores, so
+    // a brush can build per-target state once rather than from both cores.
+    virtual void prepare(image_t *target) { (void)target; }
+
     // A checked downcast, so a caller holding a brush_t can reach the gradient's
     // geometry without RTTI. Costs one vtable entry and nothing per object.
     virtual gradient_brush_t *as_gradient() { return nullptr; }
@@ -444,11 +448,13 @@ namespace picovector {
     bool blends_565() const override { return type == GRADIENT_LINEAR; }
     void blend_spans_565(image_t *target, int i0, int i1, int step) override;
     void set_render_transform(mat3_t *transform) override;
+    void prepare(image_t *target) override { ramp_for(target); }
     gradient_brush_t *as_gradient() override { return this; }
 
   private:
     // The table to read for this target, weighting `lut` by its global alpha only
     // when that changes. nullptr when the alpha is 0 and there is nothing to draw.
+    // prepare() runs it first, so the blend itself only ever reads `faded`.
     const pixel_t *ramp_for(image_t *target);
   };
 

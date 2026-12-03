@@ -141,6 +141,7 @@ namespace picovector {
     if(!brush) return;
     int n = _num_spans();
     if(n <= 0) return;
+    brush->prepare(target);
     if(brush->nb_radius() > 0) {                    // reads around its span: see brushes/neighbourhood.cpp
       if(target->pixel_format() == RGB565) pv_fence_565();
       pv_nb_blend(target, brush, false);
@@ -183,6 +184,7 @@ namespace picovector {
     if(!brush) return;
     int n = _num_spans();
     if(n <= 0) return;
+    brush->prepare(target);
     if(brush->nb_radius() > 0) {                    // reads around its span: see brushes/neighbourhood.cpp
       if(target->pixel_format() == RGB565) pv_fence_565();
       pv_nb_blend(target, brush, true);

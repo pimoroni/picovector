@@ -118,5 +118,13 @@
 // general scratch — e.g. PNG/JPEG decode in the MicroPython bindings — should size
 // it for whichever use needs the most (see PicoVector_working_buffer).
 #ifndef PV_WORKING_BUFFER_SIZE
-#define PV_WORKING_BUFFER_SIZE (80 * 1024)
+#define PV_WORKING_BUFFER_SIZE (96 * 1024)
+#endif
+
+// The last PV_BRUSH_REGION_SIZE bytes of the working buffer belong to the
+// neighbourhood brushes (blur, oilpaint) during a draw: the rows and tile edges
+// they hold back so every pixel is computed from original pixels (see
+// brushes/neighbourhood.cpp). The rasteriser's regions must end before it.
+#ifndef PV_BRUSH_REGION_SIZE
+#define PV_BRUSH_REGION_SIZE (16 * 1024)
 #endif

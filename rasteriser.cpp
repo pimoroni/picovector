@@ -76,8 +76,8 @@ struct edge_t { float x0, y0, x1, y1; };
 #define NODE_REGION_SIZE (NODE_BUFFER_SIZE + NODE_COUNT_BUFFER_SIZE)
 #define SA_REGION_SIZE   (SA_ACC_SIZE + SA_BITS_SIZE)
 #define AA_REGION_SIZE   (NODE_REGION_SIZE > SA_REGION_SIZE ? NODE_REGION_SIZE : SA_REGION_SIZE)
-static_assert(AA_REGION_OFF + AA_REGION_SIZE <= PV_WORKING_BUFFER_SIZE,
-              "PicoVector working buffer too small for a full-screen tile");
+static_assert(AA_REGION_OFF + AA_REGION_SIZE <= PV_WORKING_BUFFER_SIZE - PV_BRUSH_REGION_SIZE,
+              "PicoVector working buffer too small for a full-screen tile and the brush region");
 
 uint8_t  *tile_buffer       = (uint8_t *)&PicoVector_working_buffer[0];
 edge_t   *edge_buffer       = (edge_t *)&PicoVector_working_buffer[TILE_BUFFER_SIZE];

@@ -4,9 +4,9 @@ namespace picovector {
 
   pixelate_brush_t::pixelate_brush_t(int size) : size(size) {}
 
-  // Sampling the block's top-left anchor is stable in place: when the anchor
-  // pixel is itself drawn it samples itself, so it never changes value, and
-  // every other pixel in the block reads that same original colour.
+  // Every pixel takes its block's top-left anchor. An anchor would only ever
+  // take itself, so it is never written: it stays original, every pixel in the
+  // block reads that same colour, and two cores never write what the other reads.
   template <typename PX>
   static void pixelate_spans(image_t *target, int size, int i0, int i1, int step) {
     typedef typename PX::raw raw;
@@ -17,6 +17,7 @@ namespace picovector {
       int by = (y / size) * size;
       for(int j = 0; j < w; j++) {
         int bx = ((x + j) / size) * size;
+        if(bx == x + j && by == y) continue;
         dst[j] = *(raw*)target->ptr(bx, by);
       }
     }
@@ -34,6 +35,7 @@ namespace picovector {
       for(int j = 0; j < w; j++) {
         if(!mask[j]) continue;
         int bx = ((x + j) / size) * size;
+        if(bx == x + j && by == y) continue;
         uint32_t src = PX::unpack(*(raw*)target->ptr(bx, by));
         // inlined mask_lerp(dst[j], src, mask[j]): straight per-channel coverage lerp
         uint32_t dv = PX::unpack(dst[j]);

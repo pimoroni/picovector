@@ -44,8 +44,10 @@ namespace picovector {
 
   // Colour + depth render target. `color` and `depth` are caller-owned, row
   // strides in elements (not bytes). depth == nullptr disables depth testing.
+  // With `lum` set, `color` is a byte a pixel and takes each pixel's luminance.
   struct pico3d_target_t {
     uint32_t *color;
+    bool lum;
     uint16_t *depth;       // 0x0000 = near, 0xFFFF = far; nullptr to disable
     int width, height;     // full surface size
     int color_stride;      // elements per row in `color`
@@ -78,6 +80,18 @@ namespace picovector {
     uint32_t fog;
     float fog_near, fog_far;
   };
+  static inline __attribute__((always_inline))
+  uint8_t pico3d_luminance(uint32_t col) {
+    return (uint8_t)((77u * (col & 0xffu) + 150u * ((col >> 8) & 0xffu) + 29u * ((col >> 16) & 0xffu)) >> 8);
+  }
+
+  // One pixel (0x00BBGGRR) into a target at element i
+  static inline __attribute__((always_inline))
+  void pico3d_put(const pico3d_target_t *t, size_t i, uint32_t col) {
+    if (t->lum) ((uint8_t *)t->color)[i] = pico3d_luminance(col);
+    else t->color[i] = col | 0xff000000u;
+  }
+
 
   // Texture as a plain RGBA8888 (0x00BBGGRR) pixel block, edge-clamped.
   struct pico3d_texture_t {

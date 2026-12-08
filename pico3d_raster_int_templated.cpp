@@ -156,7 +156,7 @@ namespace picovector {
   __attribute__((always_inline)) static inline
   // cpx / dpx: this pixel's colour and depth, which the span loop walks along
   // a row rather than this working them out from x and y every pixel.
-  bool emit(const shade_t &s, uint32_t *cpx, uint16_t *dpx, const cur_t &c, uint32_t cc) {
+  bool emit(const shade_t &s, uint8_t *cpx, uint16_t *dpx, const cur_t &c, uint32_t cc) {
     uint16_t d16 = 0;
     if constexpr (DEPTH) {
       d16 = (uint16_t)sat16_asr8(c.dep);
@@ -214,7 +214,8 @@ namespace picovector {
       col = s.white ? (px & 0xffffffu) : pico3d_modulate(col, px);
     }
 
-    *cpx = col | 0xff000000u;
+    if (s.t->lum) *cpx = pico3d_luminance(col);
+    else *(uint32_t *)cpx = col | 0xff000000u;
     if constexpr (DEPTH) *dpx = d16;
     return true;
   }
@@ -326,9 +327,10 @@ namespace picovector {
                            else        { c.u=u_row+du_dx*k0; c.v=v_row+dv_dx*k0; } }
       if constexpr (NMAP) for (int k=0;k<3;k++){ c.nrm[k]=nrm_row[k]+nrm_dx[k]*k0; c.tan[k]=tan_row[k]+tan_dx[k]*k0; }
 
-      uint32_t *cpx = s.t->color + (size_t)y * s.t->color_stride + minx + k0;
+      const int cstep = s.t->lum ? 1 : 4;
+      uint8_t *cpx = (uint8_t *)s.t->color + ((size_t)y * s.t->color_stride + minx + k0) * cstep;
       uint16_t *dpx = DEPTH ? s.t->depth + (size_t)(y - s.t->depth_y0) * s.t->depth_stride + minx + k0 : nullptr;
-      for (int n = k1 - k0; n >= 0; n--, cpx++) {
+      for (int n = k1 - k0; n >= 0; n--, cpx += cstep) {
         if (emit<TEX,VARYING,NMAP,DEPTH>(s, cpx, dpx, c, cc)) written++;
         if constexpr (DEPTH) dpx++;
         c.dep += ddep_dx;
